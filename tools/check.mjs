@@ -4,7 +4,7 @@
 // - no inline scripts or on…= handlers (the CSP forbids them)
 // - the Calendar is well formed: 27 consecutive Days, every Reading becomes a ref.ly link
 // - if a SHELL file changed since --base, the CACHE name in sw.js changed too
-// - supabase/functions/_shared/calendar.ts matches calendar.js (--write regenerates it)
+// - supabase/functions/_shared/calendar.ts and homehub/card.json match calendar.js (--write regenerates them)
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -56,6 +56,27 @@ const calTs = '// Generated from calendar.js by `node tools/check.mjs --write`. 
   + JSON.stringify({ year: CALENDAR.year, weeks: CALENDAR.weeks.map((w) => ({ theme: w.theme, days: w.days })) }, null, 2) + ';\n';
 if (process.argv.includes('--write')) writeFileSync(CAL_TS, calTs);
 else if (!existsSync(CAL_TS) || readFileSync(CAL_TS, 'utf8') !== calTs) fail(`${CAL_TS} is out of date: run node tools/check.mjs --write`);
+
+// HomeHub's Card (homehub/docs/CARD.md in thewahlstedts/homehub): one Card per Day, each
+// shown from that Day's midnight to the next, US Eastern. Advent never crosses a daylight
+// saving change, so the offset is fixed. No `updated`, so regenerating is a no-op.
+const CARD_JSON = 'homehub/card.json';
+const TZ = '-05:00';
+const nextDate = (d) => new Date(new Date(d + 'T12:00:00Z').getTime() + 86400000).toISOString().slice(0, 10);
+const cards = CALENDAR.weeks.flatMap((w) => w.days.map(([date, reading, question]) => ({ theme: w.theme, date, reading, question })))
+  .map((d, i, days) => ({
+    title: `Day ${i + 1} of ${days.length} · ${d.theme}`,
+    lines: [d.reading, d.question],
+    status: 'normal',
+    link: `https://advent.thewahlstedts.com/#${d.date}`,
+    fresh_for: 6 * 3600,
+    from: `${d.date}T00:00:00${TZ}`,
+    until: `${nextDate(d.date)}T00:00:00${TZ}`,
+  }));
+const cardJson = JSON.stringify(cards, null, 2) + '\n';
+for (const c of cards) for (const l of [c.title, ...c.lines]) if (l.length > (l === c.title ? 60 : 120)) fail(`HomeHub Card text too long (HomeHub would clip it): ${l}`);
+if (process.argv.includes('--write')) writeFileSync(CARD_JSON, cardJson);
+else if (!existsSync(CARD_JSON) || readFileSync(CARD_JSON, 'utf8') !== cardJson) fail(`${CARD_JSON} is out of date: run node tools/check.mjs --write`);
 
 const baseIdx = process.argv.indexOf('--base');
 if (baseIdx > 0) {
